@@ -13,6 +13,19 @@ generator would write now.
 - Instruction files (they win over the skill): `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`
 - Default branch rule: stay on the current non-default branch; never
   create a git branch unless the human names it in that turn.
+- Target architectures: **x86-64** and **AArch64**. The Makefile selects one
+  assembly tree per target (`arch/x86_64/nasm` or `arch/x86_64/gas`,
+  `arch/arm/gas`), plus the matching `kernel/arch/x86_64/` and
+  `kernel/arch/aarch64/` trees. Per-architecture assembly copies of the same
+  routine (alloc, mem, net, port I/O) are intentional dual-architecture
+  support. Do not merge or delete them; a duplicate check must exclude
+  `arch/` and `kernel/arch/`.
+- Target layout for shared C logic: per-architecture files bind the assembly
+  primitives, and policy lives once in C behind wrappers. Today the disk and
+  directory primitives (`disk_asm.c`, `dir_asm.c`) still exist as copies in
+  `src/`, `kernel/core/mm/` and each `kernel/arch/` tree; consolidating them
+  is pending. A new architecture should add one binding, not a copy of the
+  logic.
 
 ## Languages and layers
 
