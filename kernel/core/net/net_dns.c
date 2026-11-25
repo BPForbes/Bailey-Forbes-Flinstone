@@ -85,14 +85,12 @@ static uint16_t dns_query_sport(uint16_t txid, unsigned attempt) {
     return (uint16_t)(40000u + ((txid + (uint16_t)(attempt * 17u)) & 0x0FFFu));
 }
 
-static fl_result_t dns_query_a_once(const char *host, uint32_t ns_be, uint16_t txid,
-                                    uint16_t sport_host, uint32_t *out_addr_be) {
+static fl_result_t dns_send_query(const char *host, uint32_t ns_be, uint16_t txid,
+                                  uint16_t sport_host, uint16_t qtype, uint8_t *answer,
+                                  size_t answer_cap, size_t *alen) {
     uint8_t query[256];
-    uint8_t answer[512];
     size_t qlen;
-    size_t alen;
     int nlen;
-    fl_result_t udp_rc;
 
     memset(query, 0, sizeof(query));
 #if defined(FL_NET_ASM_AVAILABLE)
@@ -110,80 +108,98 @@ static fl_result_t dns_query_a_once(const char *host, uint32_t ns_be, uint16_t t
     if (qlen + 4 > sizeof(query))
         return FL_RESULT_INVAL;
     query[qlen++] = 0;
-    query[qlen++] = 1;
+    query[qlen++] = (uint8_t)qtype;
     query[qlen++] = 0;
     query[qlen++] = 1;
 
     {
         fl_net_packet_t query_pkt;
         fl_net_packet_t answer_pkt;
+        fl_result_t udp_rc;
 
         udp_rc = fl_net_packet_bind_l4(&query_pkt, query, sizeof(query), 0u, qlen);
         if (udp_rc != FL_RESULT_OK)
             return udp_rc;
-        udp_rc = fl_net_wire_send_udp_pkt(ns_be, sport_host, 53, &query_pkt, &answer_pkt, answer,
-                                          sizeof(answer), &alen, 4000u);
-        if (udp_rc != FL_RESULT_OK)
-            return udp_rc;
+        return fl_net_wire_send_udp_pkt(ns_be, sport_host, 53, &query_pkt, &answer_pkt, answer,
+                                        answer_cap, alen, 4000u);
     }
+}
 
+/* Skips the question and the first answer name, then checks one record's type, class and
+ * length; on success out_rdata is the offset of its data. */
+static fl_result_t dns_find_answer_rdata(const uint8_t *answer, size_t alen, uint16_t want_type,
+                                         uint16_t want_rdlen, size_t *out_rdata) {
+    size_t off = 12;
+    uint16_t rtype;
+    uint16_t rclass;
+    uint16_t rdlen;
+
+    while (off < alen) {
+        if (answer[off] == 0) {
+            off++;
+            break;
+        }
+        if (off + 1u + (size_t)answer[off] > alen)
+            return FL_RESULT_ERR;
+        off += 1u + (size_t)answer[off];
+    }
+    if (off + 4 > alen)
+        return FL_RESULT_ERR;
+    off += 4;
+
+    if (off >= alen)
+        return FL_RESULT_ERR;
+    if ((answer[off] & 0xc0u) == 0xc0u) {
+        if (off + 2 > alen)
+            return FL_RESULT_ERR;
+        off += 2;
+    } else {
+        while (off < alen && answer[off] != 0) {
+            if (off + 1u + (size_t)answer[off] > alen)
+                return FL_RESULT_ERR;
+            off += 1u + (size_t)answer[off];
+        }
+        if (off >= alen)
+            return FL_RESULT_ERR;
+        off++;
+    }
+    if (off + 10 > alen)
+        return FL_RESULT_ERR;
+    rtype = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
+    off += 2;
+    rclass = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
+    off += 2;
+    off += 4;
+    rdlen = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
+    off += 2;
+    if (rtype != want_type || rclass != 1u || rdlen != want_rdlen || off + want_rdlen > alen)
+        return FL_RESULT_ERR;
+    *out_rdata = off;
+    return FL_RESULT_OK;
+}
+
+static fl_result_t dns_query_a_once(const char *host, uint32_t ns_be, uint16_t txid,
+                                    uint16_t sport_host, uint32_t *out_addr_be) {
+    uint8_t answer[512];
+    size_t alen;
+    size_t rdata;
+    fl_result_t rc;
+
+    rc = dns_send_query(host, ns_be, txid, sport_host, 1u, answer, sizeof(answer), &alen);
+    if (rc != FL_RESULT_OK)
+        return rc;
     if (alen < 12 + 12 + 16)
         return FL_RESULT_ERR;
     if (((uint16_t)answer[0] << 8 | answer[1]) != txid)
         return FL_RESULT_ERR;
     if ((answer[3] & 0x0f) != 0)
         return FL_RESULT_ERR;
-
-    {
-        size_t off = 12;
-        uint16_t rtype;
-        uint16_t rclass;
-        uint16_t rdlen;
-
-        while (off < alen) {
-            if (answer[off] == 0) {
-                off++;
-                break;
-            }
-            if (off + 1u + (size_t)answer[off] > alen)
-                return FL_RESULT_ERR;
-            off += 1u + (size_t)answer[off];
-        }
-        if (off + 4 > alen)
-            return FL_RESULT_ERR;
-        off += 4;
-
-        if (off >= alen)
-            return FL_RESULT_ERR;
-        if ((answer[off] & 0xc0u) == 0xc0u) {
-            if (off + 2 > alen)
-                return FL_RESULT_ERR;
-            off += 2;
-        } else {
-            while (off < alen && answer[off] != 0) {
-                if (off + 1u + (size_t)answer[off] > alen)
-                    return FL_RESULT_ERR;
-                off += 1u + (size_t)answer[off];
-            }
-            if (off >= alen)
-                return FL_RESULT_ERR;
-            off++;
-        }
-        if (off + 10 > alen)
-            return FL_RESULT_ERR;
-        rtype = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        rclass = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        off += 4;
-        rdlen = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        if (rtype != 1u || rclass != 1u || rdlen != 4u || off + 4 > alen)
-            return FL_RESULT_ERR;
-        *out_addr_be = (uint32_t)answer[off] | ((uint32_t)answer[off + 1] << 8) |
-                       ((uint32_t)answer[off + 2] << 16) | ((uint32_t)answer[off + 3] << 24);
-        return FL_RESULT_OK;
-    }
+    rc = dns_find_answer_rdata(answer, alen, 1u, 4u, &rdata);
+    if (rc != FL_RESULT_OK)
+        return rc;
+    *out_addr_be = (uint32_t)answer[rdata] | ((uint32_t)answer[rdata + 1] << 8) |
+                   ((uint32_t)answer[rdata + 2] << 16) | ((uint32_t)answer[rdata + 3] << 24);
+    return FL_RESULT_OK;
 }
 
 static fl_result_t dns_query_a(const char *host, uint32_t *out_addr_be) {
@@ -244,97 +260,25 @@ fl_result_t fl_net_resolve_ipv4(const char *host, uint32_t *out_addr_be, char *r
 
 static fl_result_t dns_query_aaaa_once(const char *host, uint32_t ns_be, uint16_t txid,
                                        uint16_t sport_host, uint8_t out6[16]) {
-    uint8_t query[256];
     uint8_t answer[576];
-    size_t qlen;
     size_t alen;
-    int nlen;
-    fl_result_t udp_rc;
+    size_t rdata;
+    fl_result_t rc;
 
-    memset(query, 0, sizeof(query));
-    query[0] = (uint8_t)(txid >> 8);
-    query[1] = (uint8_t)(txid & 0xff);
-    query[2] = 0x01;
-    query[5] = 0x01;
-    nlen = dns_encode_name(host, query + 12, sizeof(query) - 12);
-    if (nlen < 0)
-        return FL_RESULT_INVAL;
-    qlen = (size_t)(12 + nlen);
-    if (qlen + 4 > sizeof(query))
-        return FL_RESULT_INVAL;
-    query[qlen++] = 0;
-    query[qlen++] = 28; /* AAAA */
-    query[qlen++] = 0;
-    query[qlen++] = 1;
-
-    {
-        fl_net_packet_t query_pkt;
-        fl_net_packet_t answer_pkt;
-
-        udp_rc = fl_net_packet_bind_l4(&query_pkt, query, sizeof(query), 0u, qlen);
-        if (udp_rc != FL_RESULT_OK)
-            return udp_rc;
-        udp_rc = fl_net_wire_send_udp_pkt(ns_be, sport_host, 53, &query_pkt, &answer_pkt, answer,
-                                          sizeof(answer), &alen, 4000u);
-        if (udp_rc != FL_RESULT_OK)
-            return udp_rc;
-    }
-
+    rc = dns_send_query(host, ns_be, txid, sport_host, 28u, answer, sizeof(answer), &alen);
+    if (rc != FL_RESULT_OK)
+        return rc;
     if (alen < 12 + 12 + 28)
         return FL_RESULT_ERR;
     if (((uint16_t)answer[0] << 8 | answer[1]) != txid)
         return FL_RESULT_ERR;
     if ((answer[3] & 0x0f) != 0)
         return FL_RESULT_ERR;
-
-    {
-        size_t off = 12;
-        uint16_t rtype;
-        uint16_t rclass;
-        uint16_t rdlen;
-
-        while (off < alen) {
-            if (answer[off] == 0) {
-                off++;
-                break;
-            }
-            if (off + 1u + (size_t)answer[off] > alen)
-                return FL_RESULT_ERR;
-            off += 1u + (size_t)answer[off];
-        }
-        if (off + 4 > alen)
-            return FL_RESULT_ERR;
-        off += 4;
-        if (off >= alen)
-            return FL_RESULT_ERR;
-        if ((answer[off] & 0xc0u) == 0xc0u) {
-            if (off + 2 > alen)
-                return FL_RESULT_ERR;
-            off += 2;
-        } else {
-            while (off < alen && answer[off] != 0) {
-                if (off + 1u + (size_t)answer[off] > alen)
-                    return FL_RESULT_ERR;
-                off += 1u + (size_t)answer[off];
-            }
-            if (off >= alen)
-                return FL_RESULT_ERR;
-            off++;
-        }
-        if (off + 10 > alen)
-            return FL_RESULT_ERR;
-        rtype = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        rclass = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        off += 4;
-        rdlen = (uint16_t)(((uint16_t)answer[off] << 8) | answer[off + 1]);
-        off += 2;
-        if (rtype != 28u || rclass != 1u || rdlen != 16u || off + 16 > alen)
-            return FL_RESULT_ERR;
-        memcpy(out6, answer + off, 16);
-        return FL_RESULT_OK;
-    }
+    rc = dns_find_answer_rdata(answer, alen, 28u, 16u, &rdata);
+    if (rc != FL_RESULT_OK)
+        return rc;
+    memcpy(out6, answer + rdata, 16);
+    return FL_RESULT_OK;
 }
 
 fl_result_t fl_net_dns_resolve_aaaa(const char *host, uint8_t out6[16], char *resolved_txt,
