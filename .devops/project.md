@@ -13,6 +13,15 @@ generator would write now.
 - Instruction files (they win over the skill): `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`
 - Default branch rule: stay on the current non-default branch; never
   create a git branch unless the human names it in that turn.
+- **Multi-repo project.** Flinstone depends on KeyQuorum, which lives in its
+  own repository, `https://github.com/BPForbes/KeyQuorum`, pinned as the git
+  submodule `third_party/keyquorum` (commit `a58ba93`). Its identity C ABI
+  (`keyquorum_access.h` and friends, under `ffi/identity/include/`) is on the
+  build include path, and `make keyquorum-identity` builds its Rust library.
+  A fresh checkout must run `git submodule update --init third_party/keyquorum`
+  before `make all`, or the build fails on the missing header. Changes that
+  touch the KeyQuorum ABI land in that repo first, then the submodule pin here
+  moves.
 - Target architectures: **x86-64** and **AArch64**. The Makefile selects one
   assembly tree per target (`arch/x86_64/nasm` or `arch/x86_64/gas`,
   `arch/arm/gas`), plus the matching `kernel/arch/x86_64/` and
