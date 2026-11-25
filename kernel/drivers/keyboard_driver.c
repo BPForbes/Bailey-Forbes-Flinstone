@@ -178,11 +178,5 @@ void keyboard_driver_destroy(keyboard_driver_t *drv) {
 
 uint32_t keyboard_driver_caps(void) {
     if (!g_keyboard_driver) return 0;
-#ifndef DRIVERS_BAREMETAL
-    return FL_CAP_REAL;
-#elif defined(__x86_64__) || defined(__i386__) || defined(__aarch64__)
-    return FL_CAP_REAL;
-#else
-    return FL_CAP_STUB;
-#endif
+    return fl_driver_platform_caps();
 }

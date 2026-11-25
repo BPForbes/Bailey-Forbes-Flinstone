@@ -861,3 +861,13 @@ void fl_dma_copy(void *dst, const void *src, size_t size) {
     if (dst && src && size)
         asm_mem_copy(dst, src, size);
 }
+
+uint32_t fl_driver_platform_caps(void) {
+#ifndef DRIVERS_BAREMETAL
+    return FL_CAP_REAL;
+#elif defined(__x86_64__) || defined(__i386__) || defined(__aarch64__)
+    return FL_CAP_REAL;
+#else
+    return FL_CAP_STUB;
+#endif
+}

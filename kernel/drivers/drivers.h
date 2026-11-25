@@ -31,6 +31,9 @@ uint32_t display_driver_caps(void);
 uint32_t timer_driver_caps(void);
 uint32_t pic_driver_caps(void);
 
+/** Platform capability for this build: FL_CAP_REAL on hosted and supported arches, else FL_CAP_STUB. */
+uint32_t fl_driver_platform_caps(void);
+
 /** Log real vs stub status. Call after drivers_init. */
 void drivers_report_caps(void);
 
