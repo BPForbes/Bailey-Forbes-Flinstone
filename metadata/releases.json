@@ -76,6 +76,27 @@
       "endDate": null,
       "summary": "Project-metadata contract · Pages",
       "description": "Flintstone publishes project-metadata.json alongside its validated browser lab on every promoted deploy: GitHub-derived languages, a merged-pull-request timeline, and release milestones, gated by the same fail-closed promotion checks as the lab itself. Latest GA on main."
+    },
+    {
+      "version": "5.1.0",
+      "startDate": "2026-09-18",
+      "endDate": null,
+      "summary": "Portfolio notification · curated releases",
+      "description": "Notifies bailey-forbes.com only after the validated lab is actually published, and adds a hand-curated releases list to project-metadata.json."
+    },
+    {
+      "version": "5.2.0",
+      "startDate": "2026-10-12",
+      "endDate": null,
+      "summary": "netlab teaching lab · SECFEAT flag",
+      "description": "A simulated network-security teaching lab (pods, traceroute, ARP-spoof walkthrough, pcap writer and analyzer) that opens no sockets, behind a SECFEAT build flag that is off by default."
+    },
+    {
+      "version": "5.2.1 / 5.2.2",
+      "startDate": "2026-10-20",
+      "endDate": null,
+      "summary": "Lab version line · publisher branch",
+      "description": "The browser lab prints the build's own version line; then main publishes its lab from a publisher branch so a main deploy keeps the In development lab."
     }
   ]
 }
