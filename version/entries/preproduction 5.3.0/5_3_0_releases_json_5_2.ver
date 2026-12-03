@@ -1,0 +1,8 @@
+MAJOR_VERSION=5
+STANDARD_VERSION=3
+RELEASE_VERSION=0
+PRERELEASE=1
+DEV_VERSION=14
+DESCRIPTION=metadata/releases.json catches up with the releases on main. It stopped at 5.0.0, so project-metadata.json, and the portfolio's Flinstone page that reads it, listed no named release after 5.0.0. Adds 5.1.0 (portfolio notification and the curated releases list, 2026-09-18), 5.2.0 (the netlab teaching lab behind the SECFEAT flag, 2026-10-12) and 5.2.1 / 5.2.2 (the lab's own version line, then the publisher deployment branch, 2026-10-20), each restating its version/locked row in the existing version, startDate, endDate, summary and description fields. No code, script or workflow changes.
+
+RELEASE_DATE=2026-12-03
